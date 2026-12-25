@@ -3,6 +3,16 @@ import { nextPredictableOver } from "../server/scoring.js";
 import { api, errorMessage, type Ball, type Chat, type LiveMessage, type Match } from "./api.js";
 
 type Connection = "Connecting" | "Live" | "Reconnecting" | "Offline";
+const saveKey = "krikbuzz-score-v1";
+
+function savedScore(): { match: Match; balls: Ball[] } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(saveKey) ?? "null");
+    return saved?.match?.id === "demo" && Array.isArray(saved.balls) ? saved : null;
+  } catch {
+    return null;
+  }
+}
 
 export function mergeChat(messages: Chat[], updates: Chat[]) {
   const byId = new Map(messages.map(message => [message.id, message]));
@@ -34,6 +44,8 @@ export function useMatch() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     let seq = 0;
+    let loadedMatch = false;
+    let usingSavedScore = false;
     setError("");
     setConnection("Connecting");
 
@@ -52,6 +64,7 @@ export function useMatch() {
       const ws = new WebSocket(url);
       socket = ws;
       ws.onopen = () => {
+        usingSavedScore = false;
         updateChat();
         setConnection("Live");
       };
@@ -79,7 +92,7 @@ export function useMatch() {
       ws.onerror = () => ws.close();
       ws.onclose = () => {
         if (signal.aborted) return;
-        setConnection(navigator.onLine ? "Reconnecting" : "Offline");
+        setConnection(navigator.onLine && !usingSavedScore ? "Reconnecting" : "Offline");
         const base = Math.min(10_000, 300 * 2 ** Math.min(failures++, 6));
         retry = setTimeout(connect, Math.round(base * (0.6 + Math.random() * 0.8)));
       };
@@ -91,6 +104,7 @@ export function useMatch() {
       if (!demo) throw new Error("The demo match is unavailable");
       seq = demo.seq;
       if (signal.aborted) return;
+      loadedMatch = true;
       setMatch(demo);
       setBalls([]);
       connect();
@@ -100,7 +114,18 @@ export function useMatch() {
       }
     }
     void load().catch(reason => {
-      if (!signal.aborted) setError(errorMessage(reason));
+      if (signal.aborted) return;
+      const saved = loadedMatch ? null : savedScore();
+      if (saved) {
+        usingSavedScore = true;
+        seq = saved.match.seq;
+        setMatch(saved.match);
+        setBalls(saved.balls);
+        setConnection("Offline");
+        connect();
+      } else {
+        setError(errorMessage(reason));
+      }
     });
     return () => {
       controller.abort();
@@ -108,6 +133,15 @@ export function useMatch() {
       socket?.close();
     };
   }, [attempt]);
+
+  useEffect(() => {
+    if (!match || connection !== "Live") return;
+    try {
+      localStorage.setItem(saveKey, JSON.stringify({ match, balls }));
+    } catch {
+      // The live score still works when the browser prevents local storage.
+    }
+  }, [match, balls, connection]);
 
   return {
     match, balls, messages, commentary, connection, error,

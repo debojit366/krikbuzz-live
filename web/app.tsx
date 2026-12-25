@@ -115,6 +115,7 @@ export function App() {
       </div>
       {adminError && <p className="error" role="alert">{adminError}</p>}
       <ScoreHero match={feed.match} connection={feed.connection} />
+      {feed.connection === "Offline" && feed.match && <p className="panel-copy" role="status">Showing the last saved score. The feed catches up when you reconnect.</p>}
       {feed.error && <p className="match-error" role="alert">{feed.error} <button className="text-button" onClick={feed.retry}>Retry</button></p>}
       <nav className="match-nav" aria-label="Match views">{sections.map(({ name, icon: Icon }) =>
         <button key={name} onClick={() => setSection(name)} aria-pressed={section === name}><Icon size={17} /> {name}</button>

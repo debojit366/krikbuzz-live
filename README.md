@@ -63,6 +63,7 @@ The integration commands need reachable Postgres and Redis. They create isolated
 - Overs in the prediction API are 1-based. A wide or no-ball at the start of an over still locks its prediction. The UI opens the next eligible over. Over totals include extras. An over cut short at innings end settles on its actual runs. Predictions for overs that never start earn no points.
 - Public viewers can use the scoreboard, chat history, leaderboard, and match questions. Sending chat or predictions requires a fan session, and manual simulation requires an admin session. Bearer tokens expire after 30 days.
 - Each completed innings has three stored-data highlights. The model can order them. The server computes the final score, top batter, and highest-scoring over.
+- The production build is an installable PWA. After an online visit, the app shell and latest scorecard are available offline. The saved score is marked offline until the WebSocket reconnects.
 
 ### How does a reconnecting fan get missed balls?
 
