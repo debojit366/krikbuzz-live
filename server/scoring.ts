@@ -67,7 +67,7 @@ export function formatScore(score: Score) {
 }
 
 // The first delivery, including an illegal delivery, locks an over.
-export function nextPredictableOver(score: Score, lastDeliveryOver: number | null) {
+export function nextPredictableOver(score: Pick<Score, "innings" | "legalBalls" | "complete">, lastDeliveryOver: number | null) {
   if (score.complete) return { innings: score.innings + 1, over: 1 };
   const currentOver = Math.floor(score.legalBalls / 6) + 1;
   return currentOver === lastDeliveryOver

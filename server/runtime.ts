@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Pool, type PoolClient } from "pg";
 import { createClient } from "redis";
@@ -135,6 +136,7 @@ export async function start(config: Config) {
     console.error(error);
     res.status(500).json({ error: "Something went wrong" });
   };
+  app.use(express.static(fileURLToPath(new URL("../dist/", import.meta.url))));
   app.use(handleError);
 
   const close = async () => {

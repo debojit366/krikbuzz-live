@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2023",
+    "jsx": "react-jsx",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
@@ -9,5 +10,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["server", "test"]
+  "include": ["server", "test", "web", "vite.config.ts"]
 }
