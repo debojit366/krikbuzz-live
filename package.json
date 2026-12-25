@@ -6,6 +6,7 @@
   "scripts": {
     "test": "tsx --test test/*.test.ts",
     "test:load": "tsx --test test/live.integration.ts",
+    "test:contract": "tsx --test test/api.integration.ts",
     "typecheck": "tsc --noEmit",
     "start": "tsx server/index.ts"
   },

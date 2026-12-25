@@ -1,9 +1,11 @@
 import { createServer } from "node:http";
-import express from "express";
+import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Pool, type PoolClient } from "pg";
 import { createClient } from "redis";
 import { MatchStore, matchId, type Ball } from "./db.js";
 import { cursor, LiveFeed } from "./live.js";
+import { auth, seedAdmin } from "./auth.js";
+import { predictionRoutes } from "./predictions.js";
 
 const channel = "krikbuzz:live";
 export interface Config {
@@ -11,6 +13,8 @@ export interface Config {
   databaseUrl: string;
   redisUrl: string;
   interval: number;
+  adminEmail?: string;
+  adminPassword?: string;
 }
 
 export function configFromEnv(): Config {
@@ -19,6 +23,8 @@ export function configFromEnv(): Config {
     databaseUrl: process.env.DATABASE_URL ?? "postgres://krikbuzz:krikbuzz@127.0.0.1:5432/krikbuzz",
     redisUrl: process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
     interval: 2500,
+    adminEmail: process.env.ADMIN_EMAIL,
+    adminPassword: process.env.ADMIN_PASSWORD,
   };
 }
 
@@ -30,6 +36,8 @@ export async function start(config: Config) {
   redis.on("error", error => console.error("Redis publisher", error.message));
   subscriber.on("error", error => console.error("Redis subscriber", error.message));
   const store = new MatchStore(pool);
+  const account = auth(pool);
+  const predictions = predictionRoutes(store);
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "8kb" }));
@@ -70,13 +78,37 @@ export async function start(config: Config) {
   };
 
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.post("/api/auth/signup", account.signup);
+  app.post("/api/auth/login", account.login);
   app.get("/api/matches", async (_req, res) => res.json(await store.list()));
+  const requireMatch: RequestHandler = (req, res, next) => {
+    if (req.params.id === matchId) next();
+    else res.status(404).json({ error: "Match not found" });
+  };
+  app.use("/api/matches/:id", requireMatch);
   app.get("/api/matches/:id/balls", async (req, res) => {
-    if (req.params.id !== matchId) return res.status(404).json({ error: "Match not found" });
     const since = cursor(req.query.since);
     if (since === null) return res.status(400).json({ error: "Invalid sequence" });
     return res.json({ balls: await store.balls(since) });
   });
+  app.get("/api/matches/:id/leaderboard", predictions.leaderboard);
+  app.post("/api/matches/:id/predictions", account.requireUser, predictions.predict);
+  app.post("/api/matches/:id/simulate", account.requireUser, account.requireAdmin, async (_req, res) => {
+    const ball = await store.append();
+    if (ball) publishBall(ball);
+    res.json({ ball });
+  });
+
+  const handleError: ErrorRequestHandler = (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error.status === 400 || error.status === 413) {
+      res.status(error.status).json({ error: "Invalid request body" });
+      return;
+    }
+    console.error(error);
+    res.status(500).json({ error: "Something went wrong" });
+  };
+  app.use(handleError);
 
   const close = async () => {
     if (closing) return;
@@ -98,6 +130,7 @@ export async function start(config: Config) {
 
   try {
     await store.init();
+    await seedAdmin(pool, config.adminEmail, config.adminPassword);
     await Promise.all([redis.connect(), subscriber.connect()]);
     feed = await LiveFeed.start(store, server);
     await subscriber.subscribe(channel, () => feed?.wake());

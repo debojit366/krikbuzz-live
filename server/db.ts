@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from "pg";
-import { applyDelivery, formatScore, newInnings, randomDelivery, teams, type Delivery, type Score } from "./scoring.js";
+import { applyDelivery, formatScore, newInnings, nextPredictableOver, predictionPoints, randomDelivery, teams, type Delivery, type Score } from "./scoring.js";
 
 export const matchId = "demo";
 export const pageSize = 256;
@@ -53,6 +53,27 @@ export class MatchStore {
           PRIMARY KEY (match_id, seq)
         );
         CREATE INDEX IF NOT EXISTS balls_over ON balls (match_id, innings, over_number);
+        CREATE TABLE IF NOT EXISTS users (
+          id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          email text NOT NULL UNIQUE,
+          name text NOT NULL,
+          password_hash text NOT NULL,
+          role text NOT NULL DEFAULT 'fan' CHECK (role IN ('fan', 'admin'))
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+          token_hash text PRIMARY KEY,
+          user_id bigint NOT NULL REFERENCES users(id),
+          expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
+        );
+        CREATE TABLE IF NOT EXISTS predictions (
+          match_id text NOT NULL REFERENCES matches(id),
+          user_id bigint NOT NULL REFERENCES users(id),
+          innings int NOT NULL,
+          over_number int NOT NULL,
+          bucket text NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
+          points smallint,
+          PRIMARY KEY (match_id, innings, over_number, user_id)
+        );
       `);
       await client.query("INSERT INTO matches (id, score) VALUES ($1, $2) ON CONFLICT DO NOTHING", [matchId, newInnings()]);
     });
@@ -67,7 +88,8 @@ export class MatchStore {
   async list() {
     const row = await this.current();
     return [{ id: matchId, status: "live", teams, seq: Number(row.seq), innings: row.score.innings,
-      batting: teams[(row.score.innings - 1) % 2]!.short, score: formatScore(row.score) }];
+      batting: teams[(row.score.innings - 1) % 2]!.short, score: formatScore(row.score),
+      predictionTarget: nextPredictableOver(row.score, row.last_over) }];
   }
 
   async balls(since: number, through = Number.MAX_SAFE_INTEGER, limit?: number) {
@@ -90,6 +112,16 @@ export class MatchStore {
         [matchId, ball.seq, ball.innings, ball.over, ball.runs, ball]);
       await client.query("UPDATE matches SET seq = $2, score = $3, last_over = $4, last_at = $5 WHERE id = $1",
         [matchId, ball.seq, scored.score, ball.over, now]);
+      if (ball.overComplete || ball.score.complete) {
+        const total = await client.query<{ runs: number }>(
+          "SELECT SUM(runs)::int AS runs FROM balls WHERE match_id = $1 AND innings = $2 AND over_number = $3",
+          [matchId, ball.innings, ball.over]);
+        const runs = total.rows[0]!.runs;
+        await client.query(
+          `UPDATE predictions SET points = CASE bucket WHEN '0-5' THEN $4::smallint WHEN '6-10' THEN $5::smallint ELSE $6::smallint END
+           WHERE match_id = $1 AND innings = $2 AND over_number = $3`,
+          [matchId, ball.innings, ball.over, predictionPoints("0-5", runs), predictionPoints("6-10", runs), predictionPoints("11+", runs)]);
+      }
       return ball;
     });
   }
