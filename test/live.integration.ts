@@ -75,3 +75,49 @@ test("50 fans across two instances receive live balls in under one second and re
     await setup.close();
   }
 });
+
+test("a live delivery committed during replay follows the missed balls exactly once", { timeout: 10_000 }, async () => {
+  const setup = await fixture(0);
+  let watch: WebSocket | undefined;
+  let replay: WebSocket | undefined;
+  let release = () => {};
+  try {
+    const node = await setup.node();
+    const url = `ws://127.0.0.1:${node.port}/ws?matchId=demo&since=0`;
+    const delivery = { kind: "legal", batRuns: 1 } as const;
+    const delivered: number[] = [];
+    watch = new WebSocket(url);
+    watch.on("message", raw => delivered.push(JSON.parse(raw.toString()).seq));
+    await once(watch, "open");
+    await node.store.append(delivery);
+    await node.store.append(delivery);
+    await until(() => delivered.length === 2);
+
+    let replayStarted = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const read = node.store.balls.bind(node.store);
+    node.store.balls = async (since, through, limit) => {
+      if (through === 2) {
+        replayStarted = true;
+        await gate;
+      }
+      return read(since, through, limit);
+    };
+    const received: number[] = [];
+    replay = new WebSocket(url);
+    replay.on("message", raw => received.push(JSON.parse(raw.toString()).seq));
+    await once(replay, "open");
+    await until(() => replayStarted);
+    await node.store.append(delivery);
+    await until(() => delivered.length === 3);
+    assert.deepEqual(received, []);
+    release();
+    await until(() => received.length >= 3);
+    assert.deepEqual(received, [1, 2, 3]);
+  } finally {
+    release();
+    watch?.terminate();
+    replay?.terminate();
+    await setup.close();
+  }
+});

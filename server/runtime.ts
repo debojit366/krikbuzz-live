@@ -76,7 +76,8 @@ export async function start(config: Config) {
     if (!leader) {
       const candidate = await pool.connect();
       try {
-        const result = await candidate.query<{ elected: boolean }>("SELECT pg_try_advisory_lock(36001002) AS elected");
+        const result = await candidate.query<{ elected: boolean }>(
+          "SELECT pg_try_advisory_lock(36001002, 'matches'::regclass::oid::int) AS elected");
         if (!result.rows[0]?.elected) {
           candidate.release();
           return;
