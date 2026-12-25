@@ -83,7 +83,7 @@ export function Prediction({ match, session, signIn, live }: { match: Match | nu
   </section>;
 }
 
-const questions = ["What is the score?", "Who is on strike?", "What happened on the last ball?"];
+const questions = ["What is the score?", "Who is the top scorer?", "Who is on strike?", "What happened on the last ball?"];
 interface VoiceRecognition {
   lang: string;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>>; resultIndex: number }) => void) | null;

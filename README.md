@@ -73,7 +73,7 @@ The client reconnects with its last applied `seq`, using exponential backoff wit
 
 ### How is the AI stopped from inventing stats?
 
-Ask accepts a defined set of current-innings queries. Model output must match the expected query and an exact known player name when a player is involved. The database provides the score, runs and wickets, overs, run rate, last ball, striker, and individual runs. Application code formats the answer. Commentary gives the model ball data and a choice of lines derived from that ball. The application validates the choice and publishes the line as a separate event. Unsupported questions and unknown players receive a refusal.
+Ask accepts a defined set of current-innings queries. Model output must match the expected query and an exact known player name when a player is involved. The database provides the score, runs and wickets, overs, run rate, last ball, striker, individual runs, and top scorer. Top scorers are ranked by runs off the bat, with all tied leaders shown. Application code formats the answer. Commentary gives the model ball data and a choice of lines derived from that ball. The application validates the choice and publishes the line as a separate event. Unsupported questions and unknown players receive a refusal.
 
 ### What breaks first at 100,000 fans?
 
