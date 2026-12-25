@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { Pool, type PoolClient } from "pg";
@@ -6,8 +7,9 @@ import { MatchStore, matchId, type Ball } from "./db.js";
 import { cursor, LiveFeed } from "./live.js";
 import { auth, seedAdmin } from "./auth.js";
 import { predictionRoutes } from "./predictions.js";
+import { answerMatch, createCommentary, createLlm, type LlmConfig } from "./ai.js";
+import { chatRoutes, rateScript } from "./chat.js";
 
-const channel = "krikbuzz:live";
 export interface Config {
   port: number;
   databaseUrl: string;
@@ -15,6 +17,8 @@ export interface Config {
   interval: number;
   adminEmail?: string;
   adminPassword?: string;
+  redisPrefix?: string;
+  llm?: LlmConfig;
 }
 
 export function configFromEnv(): Config {
@@ -25,11 +29,14 @@ export function configFromEnv(): Config {
     interval: 2500,
     adminEmail: process.env.ADMIN_EMAIL,
     adminPassword: process.env.ADMIN_PASSWORD,
+    llm: { url: process.env.LLM_URL, key: process.env.LLM_KEY, model: process.env.LLM_MODEL },
   };
 }
 
 export async function start(config: Config) {
-  const pool = new Pool({ connectionString: config.databaseUrl });
+  const prefix = config.redisPrefix ?? "krikbuzz";
+  const channel = prefix + ":live";
+  const pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 });
   pool.on("error", error => console.error("Postgres idle connection failed", error.message));
   const redis = createClient({ url: config.redisUrl, disableOfflineQueue: true });
   const subscriber = redis.duplicate();
@@ -48,9 +55,20 @@ export async function start(config: Config) {
   let ticking: Promise<void> | undefined;
   let closing = false;
 
+  const llm = createLlm(config.llm ?? {});
+  const publishEvent = (event: { type: string; seq?: number }) => {
+    if (closing) return;
+    void redis.publish(channel, JSON.stringify(event)).catch(() => feed?.publish(event));
+  };
+  const comment = createCommentary(llm, publishEvent);
+  const chat = chatRoutes(store, llm, async userId =>
+    Number(await redis.eval(rateScript, { keys: [`${prefix}:chat:${userId}`], arguments: [randomUUID()] })) === 1,
+    publishEvent);
+
   const publishBall = (ball: Ball) => {
     feed?.wake();
     void redis.publish(channel, JSON.stringify({ type: "wake", seq: ball.seq })).catch(() => undefined);
+    comment(ball);
   };
 
   const tick = async () => {
@@ -93,6 +111,15 @@ export async function start(config: Config) {
   });
   app.get("/api/matches/:id/leaderboard", predictions.leaderboard);
   app.post("/api/matches/:id/predictions", account.requireUser, predictions.predict);
+  app.get("/api/matches/:id/chat", chat.list);
+  app.post("/api/matches/:id/chat", account.requireUser, chat.post);
+  app.post("/api/matches/:id/ask", async (req, res) => {
+    const { question } = req.body ?? {};
+    if (typeof question !== "string" || !question.trim() || question.length > 300) {
+      return res.status(400).json({ error: "Enter a question between 1 and 300 characters" });
+    }
+    return res.json({ answer: await answerMatch(store, llm, question) });
+  });
   app.post("/api/matches/:id/simulate", account.requireUser, account.requireAdmin, async (_req, res) => {
     const ball = await store.append();
     if (ball) publishBall(ball);
@@ -133,7 +160,11 @@ export async function start(config: Config) {
     await seedAdmin(pool, config.adminEmail, config.adminPassword);
     await Promise.all([redis.connect(), subscriber.connect()]);
     feed = await LiveFeed.start(store, server);
-    await subscriber.subscribe(channel, () => feed?.wake());
+    await subscriber.subscribe(channel, message => {
+      const event = JSON.parse(message) as { type: string; seq?: number };
+      if (event.type === "wake") feed?.wake();
+      else if (event.type === "chat" || event.type === "commentary") feed?.publish(event);
+    });
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.port, () => {

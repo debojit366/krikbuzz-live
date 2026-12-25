@@ -15,7 +15,7 @@ export async function fixture(interval: number, options: Partial<Config> = {}) {
   }
   const url = new URL(defaults.databaseUrl);
   url.searchParams.set("options", `-c search_path=${schema}`);
-  const config: Config = { ...defaults, ...options, port: 0, interval, databaseUrl: url.toString() };
+  const config: Config = { ...defaults, llm: {}, redisPrefix: schema, ...options, port: 0, interval, databaseUrl: url.toString() };
   const nodes: Awaited<ReturnType<typeof start>>[] = [];
   return {
     async node() {

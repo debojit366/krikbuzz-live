@@ -16,6 +16,7 @@ const maxPendingBalls = 2048;
 export class LiveFeed {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   private readonly peers = new Set<Peer>();
+  private readonly commentary = new Map<number, string>();
   private reading = false;
   private dirty = false;
   private closed = false;
@@ -67,6 +68,8 @@ export class LiveFeed {
     if (ball.seq <= peer.since) return true;
     if (!this.send(peer, message)) return false;
     peer.since = ball.seq;
+    const line = this.commentary.get(ball.seq);
+    if (line) this.send(peer, line);
     return true;
   }
 
@@ -86,8 +89,15 @@ export class LiveFeed {
     peer.pending = null;
   }
 
-  publish(event: object) {
+  publish(event: { type: string; seq?: number }) {
     const message = JSON.stringify(event);
+    if (event.type === "commentary" && event.seq !== undefined) {
+      if (this.commentary.has(event.seq)) return;
+      this.commentary.set(event.seq, message);
+      if (this.commentary.size > pageSize) this.commentary.delete(this.commentary.keys().next().value!);
+      for (const peer of this.peers) if (peer.since >= event.seq) this.send(peer, message);
+      return;
+    }
     for (const peer of this.peers) this.send(peer, message);
   }
 

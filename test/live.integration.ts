@@ -33,7 +33,7 @@ test("50 fans across two instances receive live balls in under one second and re
       fan.socket = socket;
       socket.on("message", raw => {
         const ball = JSON.parse(raw.toString()) as Ball;
-        fan.entries.push({ ball, latency: Date.now() - Date.parse(ball.at), replay: ball.seq <= through });
+        if (ball.type === "ball") fan.entries.push({ ball, latency: Date.now() - Date.parse(ball.at), replay: ball.seq <= through });
       });
       await once(socket, "open");
     }

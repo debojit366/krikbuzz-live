@@ -74,6 +74,14 @@ export class MatchStore {
           points smallint,
           PRIMARY KEY (match_id, innings, over_number, user_id)
         );
+        CREATE TABLE IF NOT EXISTS chat (
+          id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          match_id text NOT NULL REFERENCES matches(id),
+          user_id bigint NOT NULL REFERENCES users(id),
+          text text NOT NULL,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS chat_recent ON chat (match_id, id DESC);
       `);
       await client.query("INSERT INTO matches (id, score) VALUES ($1, $2) ON CONFLICT DO NOTHING", [matchId, newInnings()]);
     });
