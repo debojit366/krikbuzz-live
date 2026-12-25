@@ -11,6 +11,7 @@ import { predictionRoutes } from "./predictions.js";
 import { answerMatch, createCommentary, createLlm, type LlmConfig } from "./ai.js";
 import { chatRoutes, rateScript } from "./chat.js";
 import { generateSummary, latestSummary } from "./summary.js";
+import { pushRoutes, type PushConfig } from "./push.js";
 
 export interface Config {
   port: number;
@@ -21,9 +22,11 @@ export interface Config {
   adminPassword?: string;
   redisPrefix?: string;
   llm?: LlmConfig;
+  push?: PushConfig;
 }
 
 export function configFromEnv(): Config {
+  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
   return {
     port: Number(process.env.PORT ?? 3000),
     databaseUrl: process.env.DATABASE_URL ?? "postgres://krikbuzz:krikbuzz@127.0.0.1:5432/krikbuzz",
@@ -32,6 +35,9 @@ export function configFromEnv(): Config {
     adminEmail: process.env.ADMIN_EMAIL,
     adminPassword: process.env.ADMIN_PASSWORD,
     llm: { url: process.env.LLM_URL, key: process.env.LLM_KEY, model: process.env.LLM_MODEL },
+    push: VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY && VAPID_SUBJECT
+      ? { publicKey: VAPID_PUBLIC_KEY, privateKey: VAPID_PRIVATE_KEY, subject: VAPID_SUBJECT }
+      : undefined,
   };
 }
 
@@ -47,6 +53,7 @@ export async function start(config: Config) {
   const store = new MatchStore(pool);
   const account = auth(pool);
   const predictions = predictionRoutes(store);
+  const push = pushRoutes(pool, config.push);
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "8kb" }));
@@ -71,6 +78,7 @@ export async function start(config: Config) {
     feed?.wake();
     void redis.publish(channel, JSON.stringify({ type: "wake", seq: ball.seq })).catch(() => undefined);
     comment(ball);
+    if (ball.kind === "wicket") void push.wicket(ball).catch(error => console.error("Wicket alerts failed", error));
     if (ball.score.complete) {
       void generateSummary(store, llm, ball.innings).catch(error => console.error("Innings summary failed", error));
     }
@@ -104,6 +112,9 @@ export async function start(config: Config) {
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.post("/api/auth/signup", account.signup);
   app.post("/api/auth/login", account.login);
+  app.get("/api/push/key", push.key);
+  app.post("/api/push/subscribe", account.requireUser, push.subscribe);
+  app.post("/api/push/unsubscribe", account.requireUser, push.unsubscribe);
   app.get("/api/matches", async (_req, res) => res.json(await store.list()));
   const requireMatch: RequestHandler = (req, res, next) => {
     if (req.params.id === matchId) next();

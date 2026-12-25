@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { createECDH, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
 import WebSocket from "ws";
+import { generateVAPIDKeys } from "web-push";
 import { refusal } from "../server/ai.js";
 import { generateSummary } from "../server/summary.js";
+import { pushRoutes } from "../server/push.js";
 import { fixture } from "./fixture.js";
 
 const admin = { email: "admin@example.com", password: "example-admin-password" };
@@ -182,6 +185,45 @@ test("innings highlights contain three stored match facts and can be ordered by 
       "Mumbai Meteors finished on 6/10 after 1.5 overs.",
       "Top scorer: Arjun Mehta with 6 runs off the bat.",
     ]);
+  } finally {
+    await setup.close();
+  }
+});
+
+test("wicket alerts are opt-in and use stored browser subscriptions", async () => {
+  const config = { ...generateVAPIDKeys(), subject: "mailto:operator@example.com" };
+  const setup = await fixture(0, { push: config });
+  try {
+    const node = await setup.node();
+    const api = client(node.port);
+    assert.deepEqual(await api("/push/key", 200), { publicKey: config.publicKey });
+    const account = await api("/auth/signup", 201, fan);
+    const subscription = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/example",
+      keys: {
+        auth: randomBytes(16).toString("base64url"),
+        p256dh: createECDH("prime256v1").generateKeys().toString("base64url"),
+      },
+    };
+    await api("/push/subscribe", 401, subscription);
+    await api("/push/subscribe", 400, { ...subscription, endpoint: "https://127.0.0.1" }, account.token);
+    assert.deepEqual(await api("/push/subscribe", 201, subscription, account.token), { subscribed: true });
+    const calls: { endpoint: string; payload: string }[] = [];
+    const push = pushRoutes(node.store.pool, config, async (sub, payload) => {
+      calls.push({ endpoint: sub.endpoint, payload: payload as string });
+      return { statusCode: 201, body: "", headers: {} };
+    });
+    const dot = await node.store.append({ kind: "legal", batRuns: 0 });
+    const wicket = await node.store.append({ kind: "wicket" });
+    await push.wicket(dot!);
+    await push.wicket(wicket!);
+    assert.deepEqual(calls.map(call => ({ endpoint: call.endpoint, payload: JSON.parse(call.payload) })), [{
+      endpoint: subscription.endpoint,
+      payload: { title: "Wicket!", body: "Arjun Mehta is out. The score is 0/1.", tag: "wicket-2" },
+    }]);
+    assert.deepEqual(await api("/push/unsubscribe", 200, { endpoint: subscription.endpoint }, account.token), { subscribed: false });
+    await push.wicket(wicket!);
+    assert.equal(calls.length, 1);
   } finally {
     await setup.close();
   }

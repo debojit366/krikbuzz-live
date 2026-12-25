@@ -2,6 +2,7 @@ import { Activity, ArrowRight, ClipboardList, LogIn, LogOut, MessageSquare, Radi
 import { useState } from "react";
 import { api, errorMessage, readSession, saveSession, type Ball, type Match, type Session } from "./api.js";
 import { useMatch } from "./feed.js";
+import { WicketAlerts } from "./push.js";
 import { Ask, AuthDialog, BallChip, ChatPanel, CommentaryPanel, Leaderboard, Prediction, SummaryPanel, describe } from "./panels.js";
 
 const sections = [
@@ -130,6 +131,7 @@ export function App() {
         <aside className="dashboard-side" aria-label="Match features">
           <Prediction match={feed.match} session={session} signIn={signIn} live={feed.connection === "Live"} />
           <Ask />
+          <WicketAlerts session={session} signIn={signIn} />
         </aside>
       </div>
     </main>

@@ -9,6 +9,9 @@ services:
       LLM_URL: ${LLM_URL:-}
       LLM_KEY: ${LLM_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     depends_on:

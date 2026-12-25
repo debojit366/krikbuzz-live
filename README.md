@@ -64,6 +64,7 @@ The integration commands need reachable Postgres and Redis. They create isolated
 - Public viewers can use the scoreboard, chat history, leaderboard, and match questions. Sending chat or predictions requires a fan session, and manual simulation requires an admin session. Bearer tokens expire after 30 days.
 - Each completed innings has three stored-data highlights. The model can order them. The server computes the final score, top batter, and highest-scoring over.
 - The production build is an installable PWA. After an online visit, the app shell and latest scorecard are available offline. The saved score is marked offline until the WebSocket reconnects.
+- Fans can opt in to wicket alerts in a browser with Web Push. Generate a key pair locally with `npx web-push generate-vapid-keys`. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and a contact URI in `VAPID_SUBJECT` such as `mailto:operator@example.com`. Use the production build on HTTPS or localhost. [Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API)
 
 ### How does a reconnecting fan get missed balls?
 

@@ -88,6 +88,11 @@ export class MatchStore {
           summary jsonb NOT NULL,
           PRIMARY KEY (match_id, innings)
         );
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+          endpoint text PRIMARY KEY,
+          user_id bigint NOT NULL REFERENCES users(id),
+          subscription jsonb NOT NULL
+        );
       `);
       await client.query("INSERT INTO matches (id, score) VALUES ($1, $2) ON CONFLICT DO NOTHING", [matchId, newInnings()]);
     });
