@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
+import test from "node:test";
+import WebSocket from "ws";
+import type { Ball } from "../server/db.js";
+import { fixture } from "./fixture.js";
+
+async function until(condition: () => boolean, timeout = 12_000) {
+  const stop = Date.now() + timeout;
+  while (!condition()) {
+    assert(Date.now() < stop, "Timed out waiting for WebSocket delivery");
+    await wait(15);
+  }
+}
+
+test("50 fans across two instances receive live balls in under one second and replay every missed ball", { timeout: 35_000 }, async () => {
+  const setup = await fixture(2500);
+  const sockets = new Set<WebSocket>();
+  try {
+    const a = await setup.node();
+    const b = await setup.node();
+    const since = Number((await a.store.current()).seq);
+    const fans = Array.from({ length: 50 }, (_, index) => ({
+      port: index % 2 ? a.port : b.port,
+      entries: [] as { ball: Ball; latency: number; replay: boolean }[],
+      socket: undefined as WebSocket | undefined,
+    }));
+    async function connect(fan: typeof fans[number], through = since) {
+      const last = fan.entries.at(-1)?.ball.seq ?? since;
+      const socket = new WebSocket(`ws://127.0.0.1:${fan.port}/ws?matchId=demo&since=${last}`);
+      sockets.add(socket);
+      fan.socket = socket;
+      socket.on("message", raw => {
+        const ball = JSON.parse(raw.toString()) as Ball;
+        fan.entries.push({ ball, latency: Date.now() - Date.parse(ball.at), replay: ball.seq <= through });
+      });
+      await once(socket, "open");
+    }
+
+    await Promise.all(fans.map(fan => connect(fan)));
+    await until(() => fans.every(fan => fan.entries.length >= 2));
+    const offline = fans.slice(0, 25);
+    for (const fan of offline) {
+      const socket = fan.socket!;
+      const closed = once(socket, "close");
+      socket.close();
+      await closed;
+    }
+    await until(() => fans.slice(25).every(fan => fan.entries.length >= 4));
+    const through = Number((await a.store.current()).seq);
+    await Promise.all(offline.map(fan => connect(fan, through)));
+    await until(() => fans.every(fan => (fan.entries.at(-1)?.ball.seq ?? 0) >= through + 1));
+    const expected = (await a.store.balls(since, through + 1)).map(ball => ball.seq);
+    for (const fan of fans) {
+      assert.deepEqual(fan.entries.filter(entry => entry.ball.seq <= through + 1).map(entry => entry.ball.seq), expected);
+      for (const entry of fan.entries.filter(entry => !entry.replay)) {
+        assert.equal(entry.ball.type, "ball");
+        assert(entry.latency >= 0 && entry.latency < 1000, `Ball ${entry.ball.seq} took ${entry.latency} ms`);
+      }
+    }
+    const latest = Number((await a.store.current()).seq);
+    for (const socket of sockets) socket.terminate();
+    await a.close();
+    await b.close();
+    const restarted = await setup.node();
+    const resumed = await restarted.store.current();
+    assert(Number(resumed.seq) >= latest);
+    await wait(2800);
+    const next = await restarted.store.balls(latest);
+    assert.equal(next[0]?.seq, latest + 1);
+    assert.equal(next[0]?.innings, resumed.score.innings + Number(resumed.score.complete));
+  } finally {
+    for (const socket of sockets) socket.terminate();
+    await setup.close();
+  }
+});
