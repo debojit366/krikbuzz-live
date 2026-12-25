@@ -10,6 +10,7 @@ import { auth, seedAdmin } from "./auth.js";
 import { predictionRoutes } from "./predictions.js";
 import { answerMatch, createCommentary, createLlm, type LlmConfig } from "./ai.js";
 import { chatRoutes, rateScript } from "./chat.js";
+import { generateSummary, latestSummary } from "./summary.js";
 
 export interface Config {
   port: number;
@@ -70,6 +71,9 @@ export async function start(config: Config) {
     feed?.wake();
     void redis.publish(channel, JSON.stringify({ type: "wake", seq: ball.seq })).catch(() => undefined);
     comment(ball);
+    if (ball.score.complete) {
+      void generateSummary(store, llm, ball.innings).catch(error => console.error("Innings summary failed", error));
+    }
   };
 
   const tick = async () => {
@@ -112,6 +116,7 @@ export async function start(config: Config) {
     return res.json({ balls: await store.balls(since) });
   });
   app.get("/api/matches/:id/leaderboard", predictions.leaderboard);
+  app.get("/api/matches/:id/summary", async (_req, res) => res.json({ summary: await latestSummary(store) }));
   app.post("/api/matches/:id/predictions", account.requireUser, predictions.predict);
   app.get("/api/matches/:id/chat", chat.list);
   app.post("/api/matches/:id/chat", account.requireUser, chat.post);

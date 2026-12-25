@@ -1,6 +1,7 @@
 import { Activity, ArrowUpRight, Check, CircleHelp, LogIn, MessageSquare, Send, Sparkles, Trophy, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorMessage, type Ball, type Chat, type Match, type Rank, type Session } from "./api.js";
+import type { InningsSummary } from "../server/summary.js";
 
 export function BallChip({ ball }: { ball: Ball }) {
   const label = ball.kind === "wicket" ? "Wicket" : ball.kind === "wide" ? "Wide" : ball.kind === "no-ball" ? "No-ball" : `${ball.runs} runs`;
@@ -181,6 +182,27 @@ export function Leaderboard({ revision }: { revision: number }) {
     {Boolean(ranks?.length) && <table><thead><tr><th scope="col">Rank</th><th scope="col">Fan</th><th scope="col">Points</th></tr></thead>
       <tbody>{ranks?.map(row => <tr key={row.id}><td>{row.rank}</td><td>{row.name}</td><td>{row.points}</td></tr>)}</tbody>
     </table>}
+  </section>;
+}
+
+export function SummaryPanel({ innings }: { innings: number }) {
+  const [result, setResult] = useState<InningsSummary | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!innings) return;
+    const controller = new AbortController();
+    setError("");
+    void api<{ summary: InningsSummary | null }>("/matches/demo/summary", { signal: controller.signal })
+      .then(payload => setResult(payload.summary))
+      .catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
+    return () => controller.abort();
+  }, [innings]);
+  if (!innings) return null;
+  return <section className="panel">
+    <div className="panel-title"><Sparkles size={20} /><h2>Innings {innings} highlights</h2></div>
+    {error ? <p className="error" role="alert">{error}</p> : result?.innings === innings ?
+      <ul className="summary-list">{result.highlights.map(highlight => <li key={highlight}>{highlight}</li>)}</ul> :
+      <p className="empty" role="status">Loading highlights…</p>}
   </section>;
 }
 

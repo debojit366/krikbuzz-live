@@ -123,6 +123,7 @@ tbody tr + tr { border-top: 1px solid #e7ece5; }
 .chat-messages strong { font-size: 13px; }
 .chat-messages time { color: var(--muted); font-size: 11px; margin-left: 9px; }
 .chat-messages p { font-size: 14px; margin-top: 4px; }
+.summary-list { padding-left: 20px; margin-bottom: 0; color: var(--ink); font-size: 14px; line-height: 1.75; }
 dialog { width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 15px; color: var(--ink); padding: 21px; }
 dialog::backdrop { background: #122519aa; }
 .dialog-heading { display: flex; justify-content: space-between; align-items: center; }

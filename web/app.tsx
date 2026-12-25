@@ -2,7 +2,7 @@ import { Activity, ArrowRight, ClipboardList, LogIn, LogOut, MessageSquare, Radi
 import { useState } from "react";
 import { api, errorMessage, readSession, saveSession, type Ball, type Match, type Session } from "./api.js";
 import { useMatch } from "./feed.js";
-import { Ask, AuthDialog, BallChip, ChatPanel, CommentaryPanel, Leaderboard, Prediction, describe } from "./panels.js";
+import { Ask, AuthDialog, BallChip, ChatPanel, CommentaryPanel, Leaderboard, Prediction, SummaryPanel, describe } from "./panels.js";
 
 const sections = [
   { name: "Scorecard", icon: ClipboardList },
@@ -65,6 +65,7 @@ function Scorecard({ match, balls, commentary, showCommentary }: {
         </tr></tbody>
       </table></div> : <p className="empty">Scorecard data will appear here.</p>}
     </section>
+    {match && <SummaryPanel innings={match.innings - Number(!match.score.complete)} />}
   </>;
 }
 

@@ -62,6 +62,7 @@ The integration commands need reachable Postgres and Redis. They create isolated
 - The demo alternates between Mumbai and Bengal. Each innings has up to 10 overs and ends after 60 legal deliveries or 10 wickets. The simulation uses independent innings with continuous numbering and always progresses to another innings. It models standard wides, no-balls, runs off the bat, and legal-ball wickets without a full playing-conditions engine.
 - Overs in the prediction API are 1-based. A wide or no-ball at the start of an over still locks its prediction. The UI opens the next eligible over. Over totals include extras. An over cut short at innings end settles on its actual runs. Predictions for overs that never start earn no points.
 - Public viewers can use the scoreboard, chat history, leaderboard, and match questions. Sending chat or predictions requires a fan session, and manual simulation requires an admin session. Bearer tokens expire after 30 days.
+- Each completed innings has three stored-data highlights. The model can order them. The server computes the final score, top batter, and highest-scoring over.
 
 ### How does a reconnecting fan get missed balls?
 

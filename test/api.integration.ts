@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
 import WebSocket from "ws";
 import { refusal } from "../server/ai.js";
+import { generateSummary } from "../server/summary.js";
 import { fixture } from "./fixture.js";
 
 const admin = { email: "admin@example.com", password: "example-admin-password" };
@@ -162,5 +163,26 @@ test("chat moderates and rate limits across instances, and Ask only uses stored 
     socket?.terminate();
     await setup.close();
     model.close();
+  }
+});
+
+test("innings highlights contain three stored match facts and can be ordered by the model", async () => {
+  const setup = await fixture(0);
+  try {
+    const node = await setup.node();
+    const api = client(node.port);
+    assert.deepEqual(await api("/matches/demo/summary", 200), { summary: null });
+    await node.store.append({ kind: "legal", batRuns: 6 });
+    for (let wicket = 0; wicket < 10; wicket++) await node.store.append({ kind: "wicket" });
+    await generateSummary(node.store, async () => ({ order: [2, 0, 1] }), 1);
+    const { summary } = await api("/matches/demo/summary", 200);
+    assert.equal(summary.innings, 1);
+    assert.deepEqual(summary.highlights, [
+      "Highest-scoring over: over 1 yielded 6 runs.",
+      "Mumbai Meteors finished on 6/10 after 1.5 overs.",
+      "Top scorer: Arjun Mehta with 6 runs off the bat.",
+    ]);
+  } finally {
+    await setup.close();
   }
 });

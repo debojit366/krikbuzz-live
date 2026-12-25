@@ -82,6 +82,12 @@ export class MatchStore {
           created_at timestamptz NOT NULL DEFAULT now()
         );
         CREATE INDEX IF NOT EXISTS chat_recent ON chat (match_id, id DESC);
+        CREATE TABLE IF NOT EXISTS innings_summaries (
+          match_id text NOT NULL REFERENCES matches(id),
+          innings int NOT NULL,
+          summary jsonb NOT NULL,
+          PRIMARY KEY (match_id, innings)
+        );
       `);
       await client.query("INSERT INTO matches (id, score) VALUES ($1, $2) ON CONFLICT DO NOTHING", [matchId, newInnings()]);
     });
