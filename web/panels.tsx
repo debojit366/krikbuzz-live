@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, Check, CircleHelp, LogIn, MessageSquare, Send, Sparkles, Trophy, X } from "lucide-react";
+import { Activity, ArrowUpRight, Check, CircleHelp, LogIn, MessageSquare, Mic, Send, Sparkles, Square, Trophy, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorMessage, type Ball, type Chat, type Match, type Rank, type Session } from "./api.js";
 import type { InningsSummary } from "../server/summary.js";
@@ -84,11 +84,32 @@ export function Prediction({ match, session, signIn, live }: { match: Match | nu
 }
 
 const questions = ["What is the score?", "Who is on strike?", "What happened on the last ball?"];
+interface VoiceRecognition {
+  lang: string;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>>; resultIndex: number }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  abort: () => void;
+}
+const voice = window as Window & {
+  SpeechRecognition?: new () => VoiceRecognition;
+  webkitSpeechRecognition?: new () => VoiceRecognition;
+};
+const Recognition = voice.SpeechRecognition ?? voice.webkitSpeechRecognition;
+
 export function Ask() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recording = useRef<VoiceRecognition | null>(null);
+  useEffect(() => () => {
+    const active = recording.current;
+    recording.current = null;
+    active?.abort();
+  }, []);
 
   async function submit(value: string) {
     if (!value.trim() || busy) return;
@@ -106,17 +127,60 @@ export function Ask() {
     }
   }
 
+  function toggleVoice() {
+    if (recording.current) {
+      const active = recording.current;
+      recording.current = null;
+      active.abort();
+      setListening(false);
+      return;
+    }
+    if (!Recognition || busy) return;
+    const active = new Recognition();
+    recording.current = active;
+    active.lang = "en-IN";
+    const finish = () => {
+      if (recording.current !== active) return false;
+      recording.current = null;
+      setListening(false);
+      return true;
+    };
+    active.onresult = event => {
+      if (!finish()) return;
+      const text = event.results[event.resultIndex]?.[0]?.transcript;
+      if (text) void submit(text.slice(0, 300));
+    };
+    active.onerror = event => {
+      if (finish()) setError(event.error === "not-allowed" ?
+        "Allow microphone access or type your question." : "Voice input was unavailable. You can type your question.");
+    };
+    active.onend = finish;
+    setError("");
+    try {
+      active.start();
+      setListening(true);
+    } catch {
+      finish();
+      setError("Voice input could not start. You can type your question.");
+    }
+  }
+
   return <section className="panel ask">
     <div className="panel-title"><Sparkles size={20} /><h2>Ask the match</h2></div>
     <p className="panel-copy">Ask about the score, a player’s runs, or the last ball.</p>
     <form className="inline-form" onSubmit={event => { event.preventDefault(); void submit(question); }}>
       <label className="sr-only" htmlFor="question">Match question</label>
       <input id="question" placeholder="Ask a match question…" value={question} onChange={event => setQuestion(event.target.value)} maxLength={300} required />
-      <button className="icon-button" aria-label="Ask question" disabled={busy || !question.trim()}><Send size={17} /></button>
+      {Recognition && <button type="button" className="icon-button" onClick={toggleVoice} aria-pressed={listening}
+        aria-label={listening ? "Stop listening" : "Ask with your voice"} disabled={busy}>
+        {listening ? <Square size={16} /> : <Mic size={17} />}
+      </button>}
+      <button className="icon-button" aria-label="Ask question" disabled={busy || listening || !question.trim()}><Send size={17} /></button>
     </form>
     <div className="suggestions" aria-label="Suggested questions">
-      {questions.map(value => <button disabled={busy} key={value} onClick={() => void submit(value)}>{value}</button>)}
+      {questions.map(value => <button disabled={busy || listening} key={value} onClick={() => void submit(value)}>{value}</button>)}
     </div>
+    {listening && <p className="panel-copy" role="status">Listening for your question…</p>}
     {busy && <p className="panel-copy" role="status">Checking the match data…</p>}
     {answer && <p className="answer" role="status">{answer}</p>}
     {error && <p className="error" role="alert">{error}</p>}
